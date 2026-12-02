@@ -1,0 +1,8 @@
+# Dependencies for experiment.py (the tuning experiment run of 2026-10-29).
+# Library versions were not recorded for that run, so these are declared
+# unpinned; the model revision itself is pinned in experiment.py
+# (MODEL_REVISION, recorded in RESULTS.md).
+torch
+transformers
+peft
+huggingface_hub

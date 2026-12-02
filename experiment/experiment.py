@@ -13,6 +13,9 @@ from pathlib import Path
 WORK = Path(os.environ.get("TUNING_WORK", str(Path.home() / "tuning-work")))
 WORK.mkdir(parents=True, exist_ok=True)
 MODEL_ID = "Qwen/Qwen2.5-1.5B-Instruct"
+# Pinned to the revision recorded in RESULTS.md for the 2026-10-29 run.
+# Override with the TUNING_MODEL_REVISION environment variable.
+MODEL_REVISION = "989aa7980e4cf806f80c7fef2b1adb7bc71aa306"
 CAP = 250_000
 ADMIT_LIMIT = 240_000
 EPOCHS = 3
@@ -39,11 +42,11 @@ def sha256(p):
     return h.hexdigest()
 
 # ---------------- SETUP ----------------
-def setup(tok, model_dir):
+def setup(model_dir):
     if (WORK / "SETUP_OK").exists():
         return json.loads((WORK / "setup_info.json").read_text())
-    from huggingface_hub import snapshot_download, HfApi
-    rev = HfApi().model_info(MODEL_ID).sha
+    from huggingface_hub import snapshot_download
+    rev = os.environ.get("TUNING_MODEL_REVISION", MODEL_REVISION)
     snapshot_download(MODEL_ID, revision=rev, local_dir=str(model_dir))
     hashes = {p.name: sha256(p) for p in sorted(model_dir.glob("*.safetensors"))}
     info = {"model_id": MODEL_ID, "revision": rev, "weight_sha256": hashes}
@@ -107,8 +110,10 @@ def main():
     from transformers import AutoTokenizer, AutoModelForCausalLM
     from peft import LoraConfig, get_peft_model
     model_dir = WORK / "model"
-    tok = AutoTokenizer.from_pretrained(MODEL_ID)
-    info = setup(tok, model_dir)
+    tok = AutoTokenizer.from_pretrained(
+        MODEL_ID, revision=os.environ.get("TUNING_MODEL_REVISION",
+                                          MODEL_REVISION))
+    info = setup(model_dir)
     train_rows = [json.loads(l) for l in (WORK / "training_data.jsonl").read_text().splitlines() if l.strip()]
     eval_fx = json.loads((WORK / "eval_fixtures.json").read_text())["fixtures"]
     led = ledger()
@@ -128,9 +133,13 @@ def main():
 
     def run_eval(tag):
         done_file = WORK / f"eval_{tag}.json"
+        # Only a complete eval file counts as done on resume; a halted
+        # run writes eval_<tag>.partial.json instead (see below), which
+        # this check deliberately does not honor.
         if done_file.exists():
             return json.loads(done_file.read_text())
         out = []
+        halted = False
         model.eval()
         for fx in eval_fx:
             p = prompts[fx["id"]]
@@ -148,7 +157,17 @@ def main():
             save_ledger(led)
             if led["train_tokens"] + led["eval_tokens"] > ADMIT_LIMIT:
                 mark("HALT_EVAL_STOPPED", tag)
+                halted = True
                 break
+        if halted:
+            # Partial results are marked distinctly and never treated as
+            # complete: they go to a .partial.json file with a PARTIAL
+            # marker, not the DONE marker / eval file the resume check
+            # above honors.
+            (WORK / f"eval_{tag}.partial.json").write_text(
+                json.dumps(out, indent=1))
+            mark(f"EVAL_{tag.upper()}_PARTIAL", f"n={len(out)}")
+            return out
         done_file.write_text(json.dumps(out, indent=1))
         mark(f"EVAL_{tag.upper()}_DONE", f"n={len(out)}")
         return out

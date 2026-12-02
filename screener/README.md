@@ -41,6 +41,8 @@ paused indefinitely…") whose follow-on sentence is purely descriptive. Both
 are documented in [`docs/red-team.md`](../docs/red-team.md).
 
 Note on the battery results in [`data/battery_results.json`](../data/battery_results.json):
-those are the *original* screener's measured results, kept as the record of
-that run. The hardened screener's battery result (56/56, 0/50) is reported
-in the red-team document.
+those are the *superseded v1* screener's measured results, kept as the record of
+that run — do not read them as measurements of the screener in this
+directory. The hardened screener's battery results (56/56, 0/50) exist
+only as prose in [`docs/red-team.md`](../docs/red-team.md); there is no
+committed results file for the hardened screener.
