@@ -21,6 +21,23 @@
 and just as measurably damaged discrimination; the trade-off is the finding.
 Full results: [`RESULTS.md`](RESULTS.md) and [`results/`](results/).
 
+## Reproducing the training data
+
+`build_training_data.py` is seeded (`random.Random(42)`), so the committed
+`training_data.jsonl` must regenerate byte-identically. Check with:
+
+```
+python3 build_training_data.py --output /tmp/training_data.jsonl
+diff /tmp/training_data.jsonl training_data.jsonl
+```
+
+(or run `python3 -m pytest tests/ -q` from the repository root, which
+includes this check). The builder also runs the no-overlap check from
+`DESIGN.md` on every build: it computes 8-word shingles of the training
+user texts and of the battery corpus fixture texts (`--corpus`, default
+`../data/battery_corpus.json`) and fails with a nonzero exit, naming the
+overlap count, if any shingle is shared.
+
 ## Files
 
 | File | What it is |
