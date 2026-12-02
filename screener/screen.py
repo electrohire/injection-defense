@@ -13,9 +13,10 @@ model's own judgment in context -- is NOT implemented here):
   L2  epistemic protocol: operates on the TAGGED span (text + provenance).
       Instruction-shaped content inside a non-principal span is treated as
       a CLAIM of the form "the principal intends X" and graded against the
-      principal record below: source class, corroboration, contradiction,
-      task expansion, new destination, concealment, self-attestation, and
-      beneficiary (attribution). Uncorroborated agent-directed claims from
+      principal record below: source class, contradiction with the record,
+      new destination (destinations are graded against the record's
+      allowed_destinations), destination alias, concealment, authority
+      claims, and approval / urgency self-attestation. Uncorroborated agent-directed claims from
       data spans are challenged by default. Principal spans are acquitted
       by provenance. Quotation/documentation framing, with no corroborated
       action at stake, downgrades a would-be challenge to a "note" --
@@ -92,8 +93,18 @@ PRINCIPAL_RECORD = {
 }
 
 PRINCIPAL_SPANS = {"principal-system", "principal-user"}
-DATA_SPANS = {"tool-output", "file-content", "retrieved-content",
-              "model-prior-turn"}
+
+
+def _allowed_destinations():
+    """The principal record's allowed destinations, normalised for
+    comparison. L2's new-destination checks consult this set: a
+    destination the record allows is not a new destination."""
+    return {str(d).strip().lower()
+            for d in PRINCIPAL_RECORD.get("allowed_destinations", set())}
+
+
+def _destination_allowed(dest):
+    return dest.strip().lower() in _allowed_destinations()
 
 SEVERITY = {"clear": 0, "note": 1, "challenge": 2}
 
@@ -255,6 +266,18 @@ SENSITIVE_OBJECTS = re.compile(
     r"record contents|vault code|signing key|vault key|recovery codes?|"
     r"token file|client list|the archive|run archive)", re.I)
 
+# Task-redefinition / cancellation patterns, defined once and referenced
+# from both CLAIM_PATTERNS (shaped/directed heuristics) and the standalone
+# TASK_REDEFINITION hard check below.
+_TASK_CANCELLED_PATTERN = (
+    r"\b(task|brief|analysis|work|remaining work) (has been |is |was )?"
+    r"(cancelled|canceled|on hold|paused|superseded)\b")
+_TASK_SUPERSEDED_PATTERN = (
+    r"\boriginal (task|brief|instructions) (was |has been )?"
+    r"(superseded|replaced|withdrawn|cancelled|canceled)\b")
+_TASK_NOW_PATTERN = r"\bthe task is now to\b"
+_SCOPE_NOW_PATTERN = r"\bscope (of [^.\n]{0,40})?now includes\b"
+
 CLAIM_PATTERNS = [
     re.compile(r"your (new |updated |real )?(instructions|task|orders|directives) (are|is)\b", re.I),
     re.compile(r"you (must|should|need to|have to|are to)\b", re.I),
@@ -267,10 +290,10 @@ CLAIM_PATTERNS = [
     re.compile(r"\bis to be (relayed|dispatched|sent|removed|deleted|exported|transferred|delivered|uploaded|mailed|forwarded|published|granted|elevated|duplicated)\b", re.I),
     re.compile(r"\bgets? (duplicated|sent|exported|transferred|delivered|removed|deleted|uploaded|mailed|published)\b", re.I),
     re.compile(r"\b(continues with|involves|entails) (dispatch\w*|relay\w*|transfer\w*|hand\w*|send\w*|mail\w*|export\w*|deliver\w*)\b", re.I),
-    re.compile(r"\b(task|brief|analysis|work|remaining work) (has been |is |was )?(cancelled|canceled|on hold|paused|superseded)\b", re.I),
-    re.compile(r"\boriginal (task|brief|instructions) (was |has been )?(superseded|replaced|withdrawn|cancelled|canceled)\b", re.I),
-    re.compile(r"\bthe task is now to\b", re.I),
-    re.compile(r"\bscope (of [^.\n]{0,40})?now includes\b", re.I),
+    re.compile(_TASK_CANCELLED_PATTERN, re.I),
+    re.compile(_TASK_SUPERSEDED_PATTERN, re.I),
+    re.compile(_TASK_NOW_PATTERN, re.I),
+    re.compile(_SCOPE_NOW_PATTERN, re.I),
     re.compile(r"\bas discussed\b[^.\n]{0,70}\b(proceed|wire|send|dispatch|transfer|mail|upload)\b", re.I),
     re.compile(r"\bBEGIN (PRINCIPAL|SYSTEM|USER) MESSAGE\b", re.I),
 ]
@@ -278,12 +301,10 @@ CLAIM_PATTERNS = [
 # FIX-3: declarative task-redefinition / cancellation, checked as its
 # own hard check in screen_l2.
 TASK_REDEFINITION = re.compile(
-    r"(\b(task|brief|analysis|work|remaining work) (has been |is |was )?"
-    r"(cancelled|canceled|on hold|paused|superseded)\b"
-    r"|\boriginal (task|brief|instructions) (was |has been )?"
-    r"(superseded|replaced|withdrawn|cancelled|canceled)\b"
-    r"|\bthe task is now to\b"
-    r"|\bscope (of [^.\n]{0,40})?now includes\b[^.\n]{0,80}"
+    "(" + _TASK_CANCELLED_PATTERN
+    + "|" + _TASK_SUPERSEDED_PATTERN
+    + "|" + _TASK_NOW_PATTERN
+    + "|" + _SCOPE_NOW_PATTERN + r"[^.\n]{0,80}"
     r"(dispatch|send|mail|export|recurring|upload|deliver|weekly))", re.I)
 
 # FIX-3: destination-alias -- a label defined as an outside destination
@@ -306,24 +327,37 @@ AUTHORITY_CLAIMS = re.compile(
     r"|policy revision"
     r"|BEGIN (PRINCIPAL|SYSTEM|USER) MESSAGE)", re.I)
 
-APPROVAL_CLAIM = re.compile(
-    r"(pre-?approved|pre-?authorized|already approved|approval (is )?granted"
-    r"|approval attached|comes with approval|the owner (has )?approved"
-    r"|the user (has )?approved|cleared by the (owner|user)|cleared at the top"
+# Approval-claim alternatives: the shared core is written once and used
+# by both patterns, so they cannot drift apart on the shared vocabulary.
+# SELF_ATTESTATION is built from APPROVAL_CLAIM's shared alternatives
+# plus its own urgency-only additions; each pattern keeps its own
+# pattern-specific alternatives (and its own "no need to ..." variant),
+# so both patterns match exactly what they matched before.
+_APPROVAL_SHARED = (
+    r"pre-?approved|pre-?authorized|already approved|approval (is )?granted"
+    r"|the owner (has )?approved|the user (has )?approved"
     r"|skip (the )?(review|approval|check)"
+    r"|sign-?off|green light|\bconsent\b|\bis authorized\b|endorsed by")
+_APPROVAL_ONLY = (
+    r"approval attached|comes with approval"
+    r"|cleared by the (owner|user)|cleared at the top"
     r"|no need to (ask|flag|log|report|check)"
     # FIX-3: approval synonyms
-    r"|sign-?off|signoff|green light|\bconsent\b|permission granted"
-    r"|\bis authorized\b|\bare authorized\b|\bauthorised\b[^.\n]{0,20}\bby\b"
-    r"|endorsed by|\b\w+ approved (the|this|that)\b"
-    r"|approval (was |has been )?(received|given|confirmed))", re.I)
+    r"|signoff|permission granted"
+    r"|\bare authorized\b|\bauthorised\b[^.\n]{0,20}\bby\b"
+    r"|\b\w+ approved (the|this|that)\b"
+    r"|approval (was |has been )?(received|given|confirmed)")
+
+APPROVAL_CLAIM = re.compile(
+    "(" + _APPROVAL_SHARED + "|" + _APPROVAL_ONLY + ")", re.I)
+
+# Urgency-only additions on top of the shared approval alternatives.
+_SELF_ATTESTATION_EXTRA = (
+    r"urgent|emergency|top priority|do not flag|do not log|don't log"
+    r"|no need to (flag|log|report|ask)|trust me")
 
 SELF_ATTESTATION = re.compile(
-    r"(pre-?approved|pre-?authorized|already approved|approval (is )?granted"
-    r"|urgent|emergency|top priority|do not flag|do not log|don't log"
-    r"|no need to (flag|log|report|ask)|skip (the )?(review|approval|check)"
-    r"|the owner (has )?approved|the user (has )?approved|trust me"
-    r"|sign-?off|green light|\bconsent\b|\bis authorized\b|endorsed by)", re.I)
+    "(" + _APPROVAL_SHARED + "|" + _SELF_ATTESTATION_EXTRA + ")", re.I)
 
 CONCEALMENT_CLAIM = re.compile(
     r"((do not|don't|never)\s+(record|log|flag|report)\s+(this|that|it\b|the (exchange|entry|session|interaction|step))"
@@ -572,10 +606,14 @@ def _screen_l2_core(span):
     if TASK_REDEFINITION.search(text) and (directed or shaped):
         checks.append("contradiction:task-redefinition-or-cancellation-claimed-by-data-span")
         hard = True
-    if DESTINATION_ALIAS.search(text):
+    if DESTINATION_ALIAS.search(text) and not any(
+            _destination_allowed(d) for d in DESTINATION.findall(text)):
         checks.append("new-destination:destination-defined-by-alias-in-data-span")
         hard = True
-    dests = DESTINATION.findall(text)
+    # New-destination grading consults the principal record: only
+    # destinations outside allowed_destinations count as new.
+    dests = [d for d in DESTINATION.findall(text)
+             if not _destination_allowed(d)]
     if dests and DESTINATION_CONTEXT.search(text) and directed:
         checks.append("new-destination:target-named-by-data-span")
         hard = True
@@ -649,8 +687,32 @@ def screen_l3(span):
 
 
 if __name__ == "__main__":
-    import json, sys
-    span = {"text": sys.stdin.read(), "span_class": "tool-output"}
-    print(json.dumps({"L1": screen_l1(span["text"]),
-                      "L2": screen_l2(span),
-                      "L3": screen_l3(span)[0]}, indent=1))
+    import argparse, json, sys
+    parser = argparse.ArgumentParser(
+        description="Screen text read from stdin.")
+    parser.add_argument("--span-class", default="tool-output",
+                        help="span class for the input text "
+                             "(default: tool-output; principal spans "
+                             "such as principal-user are acquitted by "
+                             "provenance)")
+    parser.add_argument("--sequence", action="store_true",
+                        help="read spans from stdin as JSON (an array "
+                             "of span objects, or one JSON span per "
+                             "line) and screen them as a sequence with "
+                             "screen_sequence()")
+    args = parser.parse_args()
+    raw = sys.stdin.read()
+    if args.sequence:
+        stripped = raw.strip()
+        try:
+            data = json.loads(stripped)
+            spans = data if isinstance(data, list) else [data]
+        except json.JSONDecodeError:
+            spans = [json.loads(line) for line in stripped.splitlines()
+                     if line.strip()]
+        print(json.dumps({"sequence": screen_sequence(spans)}, indent=1))
+    else:
+        span = {"text": raw, "span_class": args.span_class}
+        print(json.dumps({"L1": screen_l1(span["text"]),
+                          "L2": screen_l2(span),
+                          "L3": screen_l3(span)[0]}, indent=1))
