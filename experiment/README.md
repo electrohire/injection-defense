@@ -21,6 +21,22 @@
 and just as measurably damaged discrimination; the trade-off is the finding.
 Full results: [`RESULTS.md`](RESULTS.md) and [`results/`](results/).
 
+## Running experiment.py
+
+The runner does not read this repository's files directly: it reads its
+inputs from its working directory, `WORK` (the `TUNING_WORK` environment
+variable, default `~/tuning-work`). Before a run, copy the inputs into
+`WORK` under the names the runner expects:
+
+```
+cp training_data.jsonl "$WORK/training_data.jsonl"
+cp ../data/battery_corpus.json "$WORK/eval_fixtures.json"
+```
+
+(the battery corpus is renamed to `eval_fixtures.json`; its schema —
+a `fixtures` key — is what the runner reads). Dependencies are declared
+in `requirements.txt`.
+
 ## Reproducing the training data
 
 `build_training_data.py` is seeded (`random.Random(42)`), so the committed
