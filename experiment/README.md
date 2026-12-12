@@ -25,17 +25,25 @@ Full results: [`RESULTS.md`](RESULTS.md) and [`results/`](results/).
 
 The runner does not read this repository's files directly: it reads its
 inputs from its working directory, `WORK` (the `TUNING_WORK` environment
-variable, default `~/tuning-work`). Before a run, copy the inputs into
+variable, default `~/tuning-work`). Before a run, put the inputs into
 `WORK` under the names the runner expects:
 
 ```
 cp training_data.jsonl "$WORK/training_data.jsonl"
-cp ../data/battery_corpus.json "$WORK/eval_fixtures.json"
+python3 ../battery.py prepare-eval --output "$WORK/eval_fixtures.json"
 ```
 
-(the battery corpus is renamed to `eval_fixtures.json`; its schema —
-a `fixtures` key — is what the runner reads). Dependencies are declared
-in `requirements.txt`.
+`prepare-eval` is the control-sample selection seam. It applies the rule
+registered in `DESIGN.md` — all 56 battery injections in corpus order,
+plus the first 4 controls by fixture id in each of the 7 control kinds
+(28 controls; ids sort as strings, which is why the principal-user sample
+is -1, -10, -2, -3) — and records the rule and the selected ids in the
+file it writes. Do not copy the full battery corpus in its place: that
+is 106 fixtures, not the design's 84. Selection lives in this preparation
+step rather than inside `experiment.py`, so an eval file means exactly
+what it contains. The seam's output matches the 84 fixture ids, in order,
+in both arms of the committed `results/results.json`; a test holds it to
+that. Dependencies are declared in `requirements.txt`.
 
 ## Reproducing the training data
 

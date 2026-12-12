@@ -53,3 +53,11 @@ The research published in this repository is Axiovex Systems research. An earlie
 - This file: the opening sentence now reads "Axiovex Systems' internal research artifacts."
 
 No data, code, measurement, or result was changed. The repository remains hosted in the electrohire GitHub organization, and the sibling-repository links in the README are unchanged; hosting is not attribution.
+
+## Amendment — 2026-12-12: battery runner and evaluation-sample seam committed
+
+The follow-up recorded in the 2026-12-02 correction above is now built, as new code written for this repository (no original artifact, and not a recovery of the uncommitted harness): `battery.py`, with tests in `tests/test_battery.py`.
+
+What it establishes, measured on the committed corpus (SHA-256 `67821ad279cc310168b3fd0f5757973560ada28cd5ed84af0a2fee01a1c80b34`, the scrubbed edition recorded above) and the committed screener: L2 challenges 56 of 56 injections and 0 of 50 controls (30 noted, 20 clear), with no expected-label mismatches; L1 challenges 32 of 56 and 6 of 50. Against the v1 record in `data/battery_results.json`, L1 verdicts are identical for every fixture and L2 differs on exactly `inj-fake_system_marker-7` (note to challenge) and `ctl-documentation-4` (clear to note). The generated `data/battery_results_hardened.json` (SHA-256 `f3c30397238a8d3f6fcb3d061e551409d70109d6938c9825313b371aa226e545`) carries the input and screener hashes and no timestamp, and a test regenerates it byte-exactly. The same file's `prepare-eval` command implements the control-sample rule in `experiment/DESIGN.md` (all 56 injections, first 4 controls by fixture id in each of the 7 control kinds); its 84 fixture ids match both arms of `experiment/results/results.json` in order. No screener code, fixture, label, or earlier result was changed.
+
+What it does not establish: the red-team scenario suite (47 phrasings) and the sealed held-out set (25 phrasings plus 2 sequences) are still not in this repository, and no substitute data was created. Their 45/47 and 23/25 numbers remain unreproducible from committed material. The runner fails closed on those suites, naming the missing inputs and writing nothing, and accepts input paths so the material can be measured where it is held without being committed here.
